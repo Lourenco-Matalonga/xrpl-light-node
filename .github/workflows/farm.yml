@@ -1,0 +1,45 @@
+name: referral-nodes
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: parallel runners
+        default: "2"
+      tabs:
+        description: browser nodes per runner
+        default: "2"
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: xrpl-farm
+  cancel-in-progress: false
+jobs:
+  farm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium
+      - name: Run light nodes referred by 1960dcdd
+        env:
+          TABS: ${{ github.event.inputs.tabs }}
+          SHARD: ${{ matrix.shard }}
+        run: python farm.py
+      - name: Queue next run
+        if: always()
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
+            -d '{"ref":"main"}' || true
