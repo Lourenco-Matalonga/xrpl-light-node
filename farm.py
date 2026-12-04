@@ -7,26 +7,29 @@ TABS = int(os.environ.get("TABS") or 3)
 SHARD = os.environ.get("SHARD", "1")
 RUN_FOR = int(os.environ.get("RUN_FOR") or 19800)
 URL = f"https://light.lukejudges.com/?ref={REF}"
+ARGS = ["--no-sandbox", "--disable-dev-shm-usage",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--disable-features=CalculateNativeWinOcclusion",
+        "--autoplay-policy=no-user-gesture-required"]
 
 def identity(tag):
-    # deterministic identity => the same fleet nodes keep running across cycles
     seed = hashlib.sha256(f"xrpl-fleet/{tag}".encode()).hexdigest()
-    nid = hashlib.sha256((seed + ":nid").encode()).hexdigest()[:16]
-    tok = hashlib.sha256((seed + ":tok").encode()).hexdigest()
-    return nid, tok
+    return (hashlib.sha256((seed + ":nid").encode()).hexdigest()[:16],
+            hashlib.sha256((seed + ":tok").encode()).hexdigest())
 
-print(f"shard {SHARD}: {TABS} stable nodes, {RUN_FOR}s", flush=True)
+print(f"shard {SHARD}: {TABS} nodes, {RUN_FOR}s", flush=True)
 end = time.time() + RUN_FOR
 with sync_playwright() as p:
-    browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage",
-                                      "--disable-background-timer-throttling",
-                                      "--disable-renderer-backgrounding",
-                                      "--disable-backgrounding-occluded-windows"])
-    pages = []
+    nodes = []          # (browser, page, tag)
     for i in range(TABS):
         tag = f"{SHARD}-{i}"
         nid, tok = identity(tag)
-        ctx = browser.new_context(viewport={"width": 360, "height": 780})
+        # one browser process per node: a tab in a shared browser is a background
+        # tab and Chromium throttles it, so only the first tab ever heartbeat.
+        b = p.chromium.launch(args=ARGS)
+        ctx = b.new_context(viewport={"width": 360, "height": 780})
         ctx.add_init_script(f"""
           localStorage.setItem('challenger_light_node_id', '{nid}');
           localStorage.setItem('challenger_light_auth_token', '{tok}');
@@ -35,25 +38,25 @@ with sync_playwright() as p:
         """)
         pg = ctx.new_page()
         pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
-        pages.append(pg)
+        nodes.append((b, pg, tag))
         print(f"node {tag} id={nid} -> {pg.title()}", flush=True)
         time.sleep(2)
 
     while time.time() < end:
         time.sleep(60)
-        for i, pg in enumerate(pages):
+        for b, pg, tag in nodes:
             try:
-                ok = pg.evaluate("() => localStorage.getItem('challenger_light_node_id')")
-                if not ok:
+                if not pg.evaluate("() => localStorage.getItem('challenger_light_node_id')"):
                     pg.reload(wait_until="domcontentloaded", timeout=90000)
-                    print(f"node {SHARD}-{i} reloaded", flush=True)
-                elif i == 0:
-                    print(f"node {SHARD}-0 {pg.title()}", flush=True)
+                    print(f"node {tag} reloaded", flush=True)
             except Exception:
                 try:
                     pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
-                    print(f"node {SHARD}-{i} recovered", flush=True)
+                    print(f"node {tag} recovered", flush=True)
                 except Exception as e:
-                    print(f"node {SHARD}-{i} dead {type(e).__name__}", flush=True)
-    browser.close()
+                    print(f"node {tag} dead {type(e).__name__}", flush=True)
+        print(f"tick {SHARD}: " + " | ".join(f"{t}:{pg.title()[:28]}" for _, pg, t in nodes), flush=True)
+    for b, _, _ in nodes:
+        try: b.close()
+        except Exception: pass
 print("shard done", flush=True)
