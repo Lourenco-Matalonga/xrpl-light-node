@@ -15,9 +15,9 @@ ARGS = ["--no-sandbox", "--disable-dev-shm-usage",
         "--autoplay-policy=no-user-gesture-required"]
 
 def identity(tag):
-    seed = hashlib.sha256(f"xrpl-fleet/{tag}".encode()).hexdigest()
-    return (hashlib.sha256((seed + ":nid").encode()).hexdigest()[:16],
-            hashlib.sha256((seed + ":tok").encode()).hexdigest())
+    # fresh identity each cycle: the leaderboard credits one referral per IP,
+    # so a stable fleet wastes the new runner IPs every 5h30m.
+    return os.urandom(8).hex(), os.urandom(32).hex()
 
 print(f"shard {SHARD}: {TABS} nodes, {RUN_FOR}s", flush=True)
 end = time.time() + RUN_FOR
