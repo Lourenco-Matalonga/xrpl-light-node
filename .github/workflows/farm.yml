@@ -55,7 +55,7 @@ jobs:
           REF_CODE: "1960dcdd"
         run: python farm.py
       - name: Queue next farm cycle
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
             -H "Accept: application/vnd.github+json" \

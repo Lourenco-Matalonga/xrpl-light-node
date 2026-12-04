@@ -47,7 +47,7 @@ jobs:
           done
           grep -E "quorum|heartbeat|callsign" "$HOME/node.log" | tail -15 || true
       - name: Queue next run
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           curl -fsS -X POST \
             -H "Authorization: Bearer ${{ github.token }}" \
@@ -55,7 +55,7 @@ jobs:
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
             -d '{"ref":"main"}' || true
       - name: Keep schedule alive
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "xrpl-node-runner"
           git config user.email "runner@users.noreply.github.com"
