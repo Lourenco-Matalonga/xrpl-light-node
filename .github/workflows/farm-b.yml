@@ -1,4 +1,4 @@
-name: referral-nodes
+name: farm-b
 on:
   workflow_dispatch:
     inputs:
@@ -12,12 +12,12 @@ on:
         description: "seconds per run"
         default: "19800"
   schedule:
-    - cron: "23 */5 * * *"
+    - cron: "53 */5 * * *"
 permissions:
   actions: write
   contents: write
 concurrency:
-  group: xrpl-farm
+  group: xrpl-farm-b
   cancel-in-progress: false
 jobs:
   gate:
@@ -28,7 +28,7 @@ jobs:
       - id: gen
         env:
           N: ${{ github.event.inputs.jobs || '6' }}
-        run: echo "list=$(python3 -c 'import json,os;print(json.dumps(list(range(1,int(os.environ["N"])+1))))')" >> "$GITHUB_OUTPUT"
+        run: echo "list=$(python3 -c 'import json,os;print(json.dumps([i+9 for i in range(int(os.environ["N"]))]))')" >> "$GITHUB_OUTPUT"
   farm:
     needs: gate
     runs-on: ubuntu-latest
@@ -59,5 +59,5 @@ jobs:
         run: |
           curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/farm.yml/dispatches" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/farm-b.yml/dispatches" \
             -d "{\"ref\":\"main\",\"inputs\":{\"jobs\":\"${{ github.event.inputs.jobs || '6' }}\",\"tabs\":\"${{ github.event.inputs.tabs || '3' }}\",\"run_for\":\"${{ github.event.inputs.run_for || '19800' }}\"}}" || true

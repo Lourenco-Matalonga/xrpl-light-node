@@ -1,0 +1,63 @@
+name: farm-a
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "parallel runners (1-20)"
+        default: "6"
+      tabs:
+        description: "nodes per runner"
+        default: "3"
+      run_for:
+        description: "seconds per run"
+        default: "19800"
+  schedule:
+    - cron: "23 */5 * * *"
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: xrpl-farm-a
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.gen.outputs.list }}
+    steps:
+      - id: gen
+        env:
+          N: ${{ github.event.inputs.jobs || '6' }}
+        run: echo "list=$(python3 -c 'import json,os;print(json.dumps([i+0 for i in range(int(os.environ["N"]))]))')" >> "$GITHUB_OUTPUT"
+  farm:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.gate.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium
+      - name: Run referred light nodes
+        env:
+          TABS: ${{ github.event.inputs.tabs || '3' }}
+          RUN_FOR: ${{ github.event.inputs.run_for || '19800' }}
+          SHARD: ${{ matrix.shard }}
+          REF_CODE: "1960dcdd"
+        run: python farm.py
+      - name: Queue next farm cycle
+        if: ${{ !cancelled() }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/farm-a.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"jobs\":\"${{ github.event.inputs.jobs || '6' }}\",\"tabs\":\"${{ github.event.inputs.tabs || '3' }}\",\"run_for\":\"${{ github.event.inputs.run_for || '19800' }}\"}}" || true
