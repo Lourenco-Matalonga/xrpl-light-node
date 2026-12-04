@@ -2,9 +2,15 @@ name: referral-nodes
 on:
   workflow_dispatch:
     inputs:
-      jobs:   {description: "parallel runners (1-20)", default: "6"}
-      tabs:   {description: "browser nodes per runner", default: "3"}
-      run_for: {description: "seconds per run", default: "19800"}
+      jobs:
+        description: "parallel runners (1-20)"
+        default: "6"
+      tabs:
+        description: "nodes per runner"
+        default: "3"
+      run_for:
+        description: "seconds per run"
+        default: "19800"
   schedule:
     - cron: "23 */5 * * *"
 permissions:
@@ -14,15 +20,24 @@ concurrency:
   group: xrpl-farm
   cancel-in-progress: false
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.gen.outputs.list }}
+    steps:
+      - id: gen
+        env:
+          N: ${{ github.event.inputs.jobs || '6' }}
+        run: echo "list=$(python3 -c 'import json,os;print(json.dumps(list(range(1,int(os.environ["N"])+1))))')" >> "$GITHUB_OUTPUT"
   farm:
-    if: ${{ matrix.shard <= fromJSON(github.event.inputs.jobs || '6') }}
+    needs: gate
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 20
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        shard: ${{ fromJSON(needs.gate.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +54,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           REF_CODE: "1960dcdd"
         run: python farm.py
-      - name: Queue next run of the farm
+      - name: Queue next farm cycle
         if: always()
         run: |
           curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
