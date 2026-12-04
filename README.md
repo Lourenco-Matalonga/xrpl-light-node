@@ -1,11 +1,19 @@
-# XRPL light node (24/7)
+# XRPL light node — 24/7 + referral fleet
 
-Runs [Challenger Light](https://github.com/LJ-XRPL/challenger) on GitHub Actions so the
-node stays online without any device of yours being switched on.
+Two workflows, both free because the repo is public:
 
-Workflow `node.yml`: 5h30m per job, queues the next run before exiting, keeps a rolling
-concurrency group so there is no overlap, and makes an empty commit each run so GitHub
-does not disable the schedule after 60 idle days.
+- `node.yml` — runs **your** node (secrets `NODE_ID` / `AUTH_TOKEN`) on a runner 5h30m,
+  queues its own next run through the `xrpl-node` concurrency group so there is no gap,
+  and makes an empty commit each cycle so GitHub never disables the schedule.
+- `farm.yml` — runs headless Chromium tabs on `light.lukejudges.com/?ref=1960dcdd`.
+  Each tab is a real node with its own identity, credited to you as a referral once it
+  has been live 5 minutes. Scale with the workflow inputs: `jobs` (parallel runners,
+  max 20) and `tabs` (nodes per runner). 6 x 3 = 18 nodes per cycle.
 
-Identity (node id + auth token) lives in repo secrets `NODE_ID` and `AUTH_TOKEN`.
-No wallet keys, no funds, nothing sensitive beyond a leaderboard identity.
+Manual scale-up:
+
+    gh workflow run farm.yml -f jobs=12 -f tabs=4
+
+Notes: public repo => unlimited standard-runner minutes. Concurrency groups keep the
+main node single-instance and overlap-free. Nothing sensitive is stored except the
+leaderboard identity token (repo secret).

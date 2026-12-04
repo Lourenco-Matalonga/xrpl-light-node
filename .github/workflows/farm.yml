@@ -2,12 +2,11 @@ name: referral-nodes
 on:
   workflow_dispatch:
     inputs:
-      jobs:
-        description: parallel runners
-        default: "2"
-      tabs:
-        description: browser nodes per runner
-        default: "2"
+      jobs:   {description: "parallel runners (1-20)", default: "6"}
+      tabs:   {description: "browser nodes per runner", default: "3"}
+      run_for:{description: "seconds per run", default: "19800"}
+  schedule:
+    - cron: "23 */5 * * *"
 permissions:
   actions: write
   contents: write
@@ -16,12 +15,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   farm:
+    if: ${{ matrix.shard <= fromJSON(github.event.inputs.jobs || '6') }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 20
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,15 +32,17 @@ jobs:
         run: |
           pip install -q playwright
           python -m playwright install --with-deps chromium
-      - name: Run light nodes referred by 1960dcdd
+      - name: Run referred light nodes
         env:
-          TABS: ${{ github.event.inputs.tabs }}
+          TABS: ${{ github.event.inputs.tabs || '3' }}
+          RUN_FOR: ${{ github.event.inputs.run_for || '19800' }}
           SHARD: ${{ matrix.shard }}
+          REF_CODE: "1960dcdd"
         run: python farm.py
-      - name: Queue next run
+      - name: Queue next run of the farm
         if: always()
         run: |
           curl -fsS -X POST -H "Authorization: Bearer ${{ github.token }}" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
-            -d '{"ref":"main"}' || true
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/farm.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"jobs\":\"${{ github.event.inputs.jobs || '6' }}\",\"tabs\":\"${{ github.event.inputs.tabs || '3' }}\",\"run_for\":\"${{ github.event.inputs.run_for || '19800' }}\"}}" || true
