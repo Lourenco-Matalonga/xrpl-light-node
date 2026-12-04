@@ -1,0 +1,32 @@
+name: watchdog
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  heal:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is the node still beating?
+        id: chk
+        run: |
+          resp=$(curl -s -A "Mozilla/5.0" "https://challenger.lukejudges.com/api/light/leaderboard?window=24h&node_id=8ce2e3603ae83750")
+          live=$(printf '%s' "$resp" | python3 -c "import json,sys;m=json.load(sys.stdin).get('me') or {};print('1' if m.get('live') else '0')")
+          echo "live=$live" | tee -a "$GITHUB_OUTPUT"
+      - name: Restart if the heartbeat stopped
+        if: steps.chk.outputs.live != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          for id in $(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$repo/actions/workflows/node.yml/runs?status=in_progress" \
+              | python3 -c "import json,sys;print(' '.join(str(r['id']) for r in json.load(sys.stdin).get('workflow_runs',[])))"); do
+            curl -s -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$repo/actions/runs/$id/cancel"
+          done
+          curl -fsS -o /dev/null -w "dispatch %{http_code}\n" -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$repo/actions/workflows/node.yml/dispatches" -d '{"ref":"main"}'
