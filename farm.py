@@ -30,11 +30,13 @@ with sync_playwright() as p:
         # tab and Chromium throttles it, so only the first tab ever heartbeat.
         b = p.chromium.launch(args=ARGS)
         ctx = b.new_context(viewport={"width": 360, "height": 780})
+        name = "PT-" + nid[:4].upper()
         ctx.add_init_script(f"""
           localStorage.setItem('challenger_light_node_id', '{nid}');
           localStorage.setItem('challenger_light_auth_token', '{tok}');
           localStorage.setItem('challenger_light_referred_by', '{REF}');
           localStorage.setItem('challenger_light_ref_code', '{REF}');
+          localStorage.setItem('challenger_light_callsign', '{NAME}');
         """)
         pg = ctx.new_page()
         pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
