@@ -1,0 +1,63 @@
+name: xrpl-light-node
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "13 */5 * * *"
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: xrpl-node
+  cancel-in-progress: false
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Challenger Light
+        run: |
+          set -e
+          curl -fsSL -o /tmp/cl.tgz https://github.com/LJ-XRPL/challenger/releases/latest/download/challenger-light-linux-x86_64.tar.gz
+          tar -xzf /tmp/cl.tgz -C /tmp
+          install -D -m 0755 /tmp/challenger-light "$HOME/.local/bin/challenger-light"
+          "$HOME/.local/bin/challenger-light" --version
+      - name: Restore node identity
+        env:
+          NODE_ID: ${{ secrets.NODE_ID }}
+          AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}
+        run: |
+          set -e
+          mkdir -p "$HOME/.local/share/challenger-light" "$HOME/.challenger-light"
+          printf '%s' "$NODE_ID" > "$HOME/.local/share/challenger-light/node_id"
+          printf '%s' "$AUTH_TOKEN" > "$HOME/.local/share/challenger-light/auth_token"
+          chmod 600 "$HOME/.local/share/challenger-light/node_id" "$HOME/.local/share/challenger-light/auth_token"
+          printf '{"node_id":"%s","callsign":"Rhyzlo"}\n' "$NODE_ID" > "$HOME/.challenger-light/identity.json"
+      - name: Run node
+        run: |
+          END=$((SECONDS+19800))
+          until [ $SECONDS -ge $END ]; do
+            "$HOME/.local/bin/challenger-light" --no-tui >> "$HOME/node.log" 2>&1 &
+            P=$!
+            while kill -0 $P 2>/dev/null; do
+              if [ $SECONDS -ge $END ]; then kill $P 2>/dev/null || true; break; fi
+              sleep 20
+            done
+            sleep 5
+          done
+          grep -E "quorum|heartbeat|callsign" "$HOME/node.log" | tail -15 || true
+      - name: Queue next run
+        if: always()
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
+            -d '{"ref":"main"}' || true
+      - name: Keep schedule alive
+        if: always()
+        run: |
+          git config user.name "xrpl-node-runner"
+          git config user.email "runner@users.noreply.github.com"
+          git commit --allow-empty -m "beat $(date -u +%FT%TZ)" >/dev/null
+          git push || true
