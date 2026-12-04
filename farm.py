@@ -36,7 +36,7 @@ with sync_playwright() as p:
           localStorage.setItem('challenger_light_auth_token', '{tok}');
           localStorage.setItem('challenger_light_referred_by', '{REF}');
           localStorage.setItem('challenger_light_ref_code', '{REF}');
-          localStorage.setItem('challenger_light_callsign', '{NAME}');
+          localStorage.setItem('challenger_light_callsign', '{name}');
         """)
         pg = ctx.new_page()
         pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
