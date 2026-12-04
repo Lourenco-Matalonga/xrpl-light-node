@@ -4,7 +4,7 @@ on:
     inputs:
       jobs:   {description: "parallel runners (1-20)", default: "6"}
       tabs:   {description: "browser nodes per runner", default: "3"}
-      run_for:{description: "seconds per run", default: "19800"}
+      run_for: {description: "seconds per run", default: "19800"}
   schedule:
     - cron: "23 */5 * * *"
 permissions:
