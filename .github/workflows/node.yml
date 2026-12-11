@@ -16,10 +16,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Challenger Light
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FALLBACK_TAG: light-v0.4.0
         run: |
-          set -e
-          curl -fsSL -o /tmp/cl.tgz https://github.com/LJ-XRPL/challenger/releases/latest/download/challenger-light-linux-x86_64.tar.gz
-          tar -xzf /tmp/cl.tgz -C /tmp
+          set -euo pipefail
+          # Upstream ships relay-v* releases from the same repo, so "releases/latest"
+          # is not always a light release. Pick the newest light-v* tag instead.
+          tag=$(gh api 'repos/LJ-XRPL/challenger/releases?per_page=50' --jq \
+            '[.[] | select((.draft or .prerelease) | not) | select(.tag_name | startswith("light-v"))] | sort_by(.published_at) | last | .tag_name // empty' || true)
+          tag=${tag:-$FALLBACK_TAG}
+          echo "Challenger Light release: $tag"
+          asset=challenger-light-linux-x86_64.tar.gz
+          base="https://github.com/LJ-XRPL/challenger/releases/download/$tag"
+          cd /tmp
+          curl -fsSL --retry 3 -o "$asset" "$base/$asset"
+          curl -fsSL --retry 3 -o SHA256SUMS.txt "$base/SHA256SUMS.txt"
+          grep " $asset\$" SHA256SUMS.txt | sha256sum -c -
+          tar -xzf "$asset" -C /tmp
           install -D -m 0755 /tmp/challenger-light "$HOME/.local/bin/challenger-light"
           "$HOME/.local/bin/challenger-light" --version
       - name: Restore node identity
@@ -47,7 +61,9 @@ jobs:
           done
           grep -E "quorum|heartbeat|callsign" "$HOME/node.log" | tail -15 || true
       - name: Queue next run
-        if: ${{ !cancelled() }}
+        # Only after a full cycle. A failed run must not requeue itself: that loops
+        # every few seconds. The watchdog and the schedule restart after a failure.
+        if: ${{ success() }}
         run: |
           curl -fsS -X POST \
             -H "Authorization: Bearer ${{ github.token }}" \
@@ -55,7 +71,7 @@ jobs:
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/node.yml/dispatches" \
             -d '{"ref":"main"}' || true
       - name: Keep schedule alive
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         run: |
           git config user.name "xrpl-node-runner"
           git config user.email "runner@users.noreply.github.com"
